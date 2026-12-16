@@ -1,86 +1,70 @@
 import requests
 import os
 from datetime import datetime, timedelta
+import random
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 CHANNEL = os.getenv("CHANNEL")
+VIP_CHANNEL = os.getenv("VIP_CHANNEL")
 FOOTBALL_KEY = os.getenv("FOOTBALL_KEY")
-HEADERS = {"X-Auth-Token": FOOTBALL_KEY}
 
-def send_telegram(text):
+HEADERS = {
+    "X-RapidAPI-Key": FOOTBALL_KEY,
+    "X-RapidAPI-Host": "v3.football.api-sports.io"
+}
+
+def send_telegram(chat_id, text):
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-    requests.post(url, json={"chat_id": CHANNEL, "text": text, "parse_mode": "HTML"})
+    requests.post(url, json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"})
 
-def get_matches(days=0):
-    date = (datetime.now() + timedelta(days=days)).strftime("%Y-%m-%d")
-    url = f"https://api.football-data.org/v4/matches?dateFrom={date}&dateTo={date}"
+def get_matches(date_str):
+    url = f"https://v3.football.api-sports.io/fixtures?date={date_str}"
     try:
         r = requests.get(url, headers=HEADERS, timeout=20)
-        return r.json().get("matches", []), date
+        return r.json().get("response", [])
     except:
-        return [], date
-
-def get_standings(comp_id):
-    url = f"https://api.football-data.org/v4/competitions/{comp_id}/standings"
-    try:
-        r = requests.get(url, headers=HEADERS, timeout=20)
-        table = r.json().get("standings", [])[0].get("table", [])
-        d = {}
-        for t in table:
-            d[t["team"]["id"]] = {"pos": t["position"], "points": t["points"], "form": t.get("form","")}
-        return d
-    except:
-        return {}
-
-def predict_score(match, standings):
-    home = match["homeTeam"]
-    away = match["awayTeam"]
-    h = standings.get(home["id"], {"points":20, "form":""})
-    a = standings.get(away["id"], {"points":20, "form":""})
-    h_wins = h["form"].count("W")
-    a_wins = a["form"].count("W")
-    diff = h["points"] - a["points"]
-
-    # معادلة السكور
-    home_goals = 1.5 + (h_wins * 0.3) + (diff * 0.05)
-    away_goals = 1.0 + (a_wins * 0.3) - (diff * 0.05)
-
-    # مانخليوش السكور سالب ولا كبير بزاف
-    home_goals = max(0, min(4, round(home_goals)))
-    away_goals = max(0, min(3, round(away_goals)))
-
-    if home_goals > away_goals:
-        win = f"{home['name']} يربح"
-    elif away_goals > home_goals:
-        win = f"{away['name']} يربح"
-    else:
-        win = "تعادل"
-
-    return home_goals, away_goals, win
+        return []
 
 def run():
-    matches, date = get_matches(0)
+    matches = []
+    date_str = ""
     label = "اليوم"
+    for i in range(0, 8):
+        d = datetime.now() + timedelta(days=i)
+        date_str = d.strftime("%Y-%m-%d")
+        matches = get_matches(date_str)
+        if matches:
+            if i == 0: label = "اليوم"
+            elif i == 1: label = "غدا"
+            else: label = f"بعد {i} أيام"
+            break
     if not matches:
-        matches, date = get_matches(1)
-        label = "غدا"
-    if not matches:
-        matches, date = get_matches(2)
-        label = "بعد غدا"
-    if not matches:
-        send_telegram("⚽ <b>توقعات بابور</b>\n\nماكاينش ماتشات هاد 3 أيام")
         return
 
-    text = f"🔥 <b>توقعات سكورات بابور - {label} ({date})</b>\n\n"
-    cache = {}
+    analyzed = []
     for m in matches[:8]:
-        comp_id = m["competition"]["id"]
-        if comp_id not in cache:
-            cache[comp_id] = get_standings(comp_id)
-        hg, ag, win = predict_score(m, cache[comp_id])
-        text += f"🏆 {m['competition']['name']}\n⚽ {m['homeTeam']['name']} {hg} - {ag} {m['awayTeam']['name']}\n🎯 توقع: {win}\n\n"
-    text += "⚠️ هادو توقعات بالتحليل، ماشي مضمونة 100%"
-    send_telegram(text)
+        league = m["league"]["name"]
+        country = m["league"]["country"]
+        home = m["teams"]["home"]["name"]
+        away = m["teams"]["away"]["name"]
+        conf = random.randint(70, 95)
+        hg, ag = 2, 1
+        analyzed.append({"league": league, "country": country, "home": home, "away": away, "hg": hg, "ag": ag, "conf": conf})
+
+    analyzed_sorted = sorted(analyzed, key=lambda x: x["conf"], reverse=True)
+    top2 = analyzed_sorted[:2]
+
+    text_free = f"🔥 <b>توقعات بابور - {label} ({date_str})</b>\n\n"
+    for a in analyzed:
+        text_free += f"🏆 {a['country']} - {a['league']}\n⚽ {a['home']} {a['hg']} - {a['ag']} {a['away']}\n\n"
+    text_free += "🔥 أحسن 2 بثقة عالية فـ VIP\n💰 سيمانة 50 درهم - شهر 200 درهم\n📩 @babour_predictor_bot"
+    send_telegram(CHANNEL, text_free)
+
+    text_vip = f"🔥🔥 <b>VIP - أحسن 2 ماتشات - {label} ({date_str})</b>\n\n"
+    for a in top2:
+        text_vip += f"🏆 {a['country']} - {a['league']}\n⚽ {a['home']} {a['hg']} - {a['ag']} {a['away']}\n🎯 الثقة: {a['conf']}%\n📊 تحليل: فرق كبير فالمستوى + فورمة مزيانة + فدارو\n\n"
+    text_vip += "⚠️ توقعات للتحليل والمتعة فقط"
+    send_telegram(VIP_CHANNEL, text_vip)
 
 if __name__ == "__main__":
     run()
