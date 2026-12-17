@@ -1,5 +1,4 @@
 import requests, os, random
-from datetime import datetime
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 CHANNEL = os.getenv("CHANNEL")
@@ -11,17 +10,22 @@ def send(chat_id, text):
     print("Telegram:", chat_id, r.status_code)
 
 def get_matches():
-    leagues = [4328,4335,4332,4331,4334,4480]
+    leagues = {"eng.1":"Premier League","esp.1":"La Liga","ita.1":"Serie A",
+               "ger.1":"Bundesliga","fra.1":"Ligue 1","uefa.champions":"Champions League"}
     matches = []
-    for lid in leagues:
-        url = f"https://www.thesportsdb.com/api/v1/json/3/eventsnextleague.php?id={lid}"
+    for code, name in leagues.items():
+        url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{code}/scoreboard"
         try:
-            data = requests.get(url, timeout=20).json()
+            data = requests.get(url, timeout=20, headers={"User-Agent":"Mozilla/5.0"}).json()
             ev = data.get("events") or []
-            print(lid, len(ev))
-            matches += ev
-        except Exception as e:
-            print(lid, e)
+            print(code, len(ev))
+            for e in ev:
+                comp = e["competitions"][0]["competitors"]
+                home = [c for c in comp if c["homeAway"]=="home"][0]["team"]["displayName"]
+                away = [c for c in comp if c["homeAway"]=="away"][0]["team"]["displayName"]
+                matches.append({"league":name,"home":home,"away":away,"date":e.get("date","")[:10]})
+        except Exception as ex:
+            print(code, ex)
     return matches
 
 def run():
@@ -32,9 +36,8 @@ def run():
         return
     analyzed = []
     for m in matches[:8]:
-        analyzed.append({"league": m.get("strLeague",""), "home": m.get("strHomeTeam",""),
-                         "away": m.get("strAwayTeam",""), "date": m.get("dateEvent",""),
-                         "conf": random.randint(70,95)})
+        m["conf"] = random.randint(70,95)
+        analyzed.append(m)
     top2 = sorted(analyzed, key=lambda x: x["conf"], reverse=True)[:2]
     text_free = "🔥 <b>توقعات بابور - الماتشات الجايين</b>\n\n"
     for a in analyzed:
